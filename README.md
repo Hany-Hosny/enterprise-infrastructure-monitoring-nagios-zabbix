@@ -18,8 +18,9 @@ flowchart LR
   nagios[Nagios Core on monitor01]
   zabbix[Shared Zabbix Server on monitor01]
   zdb[(Zabbix DB on db01)]
-  appvms -->|ICMP TCP HTTP and optional NRPE| nagios
-  appvms -->|Zabbix Agent 2| zabbix
+  nagios -->|ICMP TCP HTTP and optional NRPE| appvms
+  zabbix -->|passive checks| appvms
+  appvms -->|active agent checks| zabbix
   zabbix --> zdb
   nagios -->|read-only API version and TCP checks| zabbix
 ```
@@ -44,9 +45,9 @@ A successful TCP check means only that a TCP connection was accepted. The Nginx 
 
 ## Existing lab baseline and safe apply
 
-Nagios Core 4.5.14 is already installed on monitor01 at 192.168.56.17. The playbooks never reinstall Nagios. They stage a candidate config, run Nagios validation before promotion, back up the active main config and any prior Project 1 directory, validate the promoted config, then restart. If promotion or validation fails, the playbook restores the saved files and validates the restored config.
+The playbooks assume an existing Nagios Core 4.5.14 installation on monitor01 in the documented lab inventory; verify that baseline before use. The playbooks never reinstall Nagios. They stage a candidate config, run Nagios validation before promotion, back up the active main config and any prior Project 1 directory, validate the promoted config, then restart. If promotion or validation fails, the playbook restores the saved files and validates the restored config.
 
-The five target hosts are already registered in the known baseline. Therefore host object generation is disabled by default. Before applying, verify that the existing host object names are exactly db01, mc01, rmq01, app01, and web01. Set nagios_create_host_definitions=true only on a fresh Nagios install or after removing/merging duplicate host objects. The overlay uses distinct service descriptions to avoid silently replacing unrelated services.
+The documented baseline has the five target hosts registered; verify the current configuration before use. Therefore host object generation is disabled by default. Before applying, verify that the existing host object names are exactly db01, mc01, rmq01, app01, and web01. Set nagios_create_host_definitions=true only on a fresh Nagios install or after removing/merging duplicate host objects. The overlay uses distinct service descriptions to avoid silently replacing unrelated services.
 
 Notifications are disabled by default and the contact address uses the reserved example.invalid domain. To enable notifications, configure a real operator address, confirm /usr/bin/mail and a working local mail transport, set nagios_notifications_enabled=true, then validate and review the change before applying.
 
@@ -63,11 +64,20 @@ Notifications are disabled by default and the contact address uses the reserved 
 
 ## Setup and validation
 
+Clone the repository on a control machine with Python 3, Ansible and SSH access to an explicitly authorized lab. Review `inventory/lab.json` and `group_vars/all.yml` before running remote commands:
+
+```sh
+git clone https://github.com/Hany-Hosny/enterprise-infrastructure-monitoring-nagios-zabbix.git
+cd enterprise-infrastructure-monitoring-nagios-zabbix
+bash scripts/validate-local.sh
+```
+
+The local script runs Python checks and tests, validates inventory JSON and shell syntax, and runs Ansible syntax checks only if Ansible is installed. During this documentation review, the available checks and four tests passed; Ansible syntax checks were skipped. No VM, service, Nagios configuration or Zabbix deployment was verified.
+
 1. Review the current hosts and object names on monitor01. Do not assume the web UI or prior host checks prove current health.
 2. Set SSH access using LAB_SSH_USER or edit the inventory. Use the Vagrant-generated key path through Ansible's --private-key option; never copy the private key into this repository.
 3. Run the read-only config validation:
 
-        cd 01_Enterprise_Infrastructure_Monitoring_Nagios_Zabbix
         ansible-playbook playbooks/validate.yml --become
 
 4. Review candidate rendering and resolve any duplicate object names before applying:
@@ -87,7 +97,7 @@ Notifications are disabled by default and the contact address uses the reserved 
         /usr/local/nagios/libexec/p1-check-zabbix-api.py --url http://127.0.0.1/zabbix/api_jsonrpc.php
         /usr/local/nagios/bin/nagios -v /usr/local/nagios/etc/nagios.cfg
 
-No command above was run against the VMs during file generation.
+The Ansible apply commands change monitored systems and can restart Nagios. Review the target inventory, permissions and backups first; they were not run during this documentation review.
 
 ## Resource and network coverage
 
@@ -106,3 +116,10 @@ NRPE exposes fixed checks for load average (CPU pressure), memory utilization fr
 ## Engineering decisions and limits
 
 The check thresholds are lab defaults, not production SLOs. NRPE is restricted to fixed commands with argument passing disabled. SNMP credentials are not included. Project 1 observes Zabbix by API and port checks; Project 2 owns Zabbix server, database, frontend, agent installation, templates, and auto-registration. The Zabbix database shares db01 with the monitored application as a lab trade-off and is not an HA design.
+
+## Related work and attribution
+
+- [Proactive Zabbix lab](https://github.com/Hany-Hosny/proactive-infrastructure-monitoring-zabbix): the intended companion deployment for the Zabbix side of this monitoring lab.
+- [VProfile on-premises lab](https://github.com/Hany-Hosny/Building-a-Multi-Tier-Java-Web-Application-On-Premises): the related multi-tier VM environment.
+
+This workshop implementation and its repository history are attributed to Hany Hosny. The playbooks assume an existing baseline; the acceptance criteria describe desired outcomes and are not proof of a currently running deployment.
